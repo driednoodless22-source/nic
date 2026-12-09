@@ -1,0 +1,257 @@
+(function (g) {
+  const CATS = ["เครื่องประดับ", "ของตกแต่งบ้าน", "ผ้าและงานเย็บ", "เซรามิก", "เทียนและสบู่", "อื่นๆ"];
+  const ph = (c, e) => "data:image/svg+xml;utf8," + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"><rect width="100%" height="100%" fill="${c}"/><text x="50%" y="58%" text-anchor="middle" font-size="130">${e}</text></svg>`);
+
+  function seed(x) {
+    const db = x.db;
+    if (db.users.length) return;
+    const mk = (name, email, role, extra = {}) => {
+      const salt = x.rand();
+      const u = { id: x.rand(), name, email, role, salt, hash: x.hash("1234" + salt), createdAt: new Date().toISOString(), ...extra };
+      db.users.push(u); return u;
+    };
+    mk("ผู้ดูแลระบบ", "admin@demo.com", "admin");
+    const a = mk("คุณนิดา", "seller@demo.com", "seller", { shopName: "บ้านฝ้ายสาน" });
+    const c = mk("คุณอาร์ม", "seller2@demo.com", "seller", { shopName: "ครามมือ" });
+    mk("คุณมะลิ", "buyer@demo.com", "buyer");
+    mk("คุณต้นกล้า", "pending@demo.com", "buyer", { application: { status: "pending", shopName: "ต้นกล้างานไม้", about: "แกะสลักช้อนไม้และเขียงไม้มะม่วง", phone: "0812345678", at: new Date().toISOString() } });
+    [[a, "ผ้าเช็ดหน้าปักมือ", 120, "ผ้าและงานเย็บ", "ผ้าฝ้ายออร์แกนิก ปักลายใบไม้ ขนาด 30x30 ซม.", "#efe9df", "🧵", 10],
+     [a, "กระเป๋าผ้าลินินย้อมธรรมชาติ", 390, "ผ้าและงานเย็บ", "ย้อมด้วยใบมะม่วง ใส่ของได้พอดี A4 ซักมือได้", "#e4dccd", "👜", 4],
+     [c, "แก้วเซรามิกปั้นมือ", 280, "เซรามิก", "เคลือบด้าน จุ 250 มล. แต่ละใบลายไม่เหมือนกัน", "#dfe6e6", "☕", 6],
+     [c, "เทียนหอมไขถั่วเหลือง", 190, "เทียนและสบู่", "กลิ่นไม้ซีดาร์ เผาไหม้ได้ประมาณ 30 ชั่วโมง", "#f1e8d9", "🕯️", 12],
+     [c, "ต่างหูดินเผาทรงใบไม้", 150, "เครื่องประดับ", "เบาสบายหู ตะขอสแตนเลสไม่ก่อให้เกิดการแพ้", "#ead9cf", "🌿", 8],
+    ].forEach(([s, name, price, category, description, col, em, stock]) =>
+      db.products.push({ id: x.rand(), sellerId: s.id, sellerName: s.shopName, name, price, category, description, image: ph(col, em), stock }));
+  }
+
+  const pv = (b) => {
+    if (!b.name || !String(b.name).trim()) return "กรุณากรอกชื่อสินค้า";
+    if (b.price === "" || b.price == null || isNaN(b.price) || +b.price < 0) return "ราคาต้องเป็นตัวเลขที่ไม่ติดลบ";
+    if (String(b.image || "").length > 45000) return "รูปภาพใหญ่เกินไป กรุณาเลือกรูปที่เล็กลง";
+  };
+  const pc = (b) => ({
+    name: String(b.name).trim().slice(0, 120), price: +b.price,
+    category: CATS.includes(b.category) ? b.category : "อื่นๆ",
+    description: String(b.description || "").slice(0, 1000), image: String(b.image || ""),
+    stock: Math.max(0, parseInt(b.stock) || 0),
+  });
+
+  function handle(x, m, path, q, b, token) {
+    const db = x.db, me = db.users.find((u) => u.id === db.sessions[token]) || null;
+    const R = (data, status = 200) => ({ status, data }), E = (t, s = 400) => R({ error: t }, s);
+    const pub = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, shopName: u.shopName || "", application: u.application || null });
+    const s = path.split("/").filter(Boolean), r = s[0], id = s[1];
+    const login = (u) => { const t = x.rand() + x.rand(); db.sessions[t] = u.id; return R({ token: t, user: pub(u) }); };
+
+    // ---- บัญชี ----
+    if (r === "register" && m === "POST") {
+      const name = String(b.name || "").trim(), email = String(b.email || "").trim().toLowerCase();
+      if (!name) return E("กรุณากรอกชื่อ");
+      if (!/^\S+@\S+\.\S+$/.test(email)) return E("รูปแบบอีเมลไม่ถูกต้อง");
+      if (String(b.password || "").length < 4) return E("รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร");
+      if (db.users.some((u) => u.email === email)) return E("อีเมลนี้ถูกใช้แล้ว", 409);
+      const salt = x.rand();
+      const u = { id: x.rand(), name, email, role: "buyer", salt, hash: x.hash(b.password + salt), createdAt: new Date().toISOString() }; // สมัครใหม่เป็นผู้ใช้ทั่วไปเสมอ
+      db.users.push(u); return login(u);
+    }
+    if (r === "login" && m === "POST") {
+      const u = db.users.find((u) => u.email === String(b.email || "").trim().toLowerCase());
+      if (!u || u.hash !== x.hash(String(b.password || "") + u.salt)) return E("อีเมลหรือรหัสผ่านไม่ถูกต้อง", 401);
+      return login(u);
+    }
+    if (r === "logout") { delete db.sessions[token]; return R({ ok: true }); }
+    if (r === "me") return R(me ? pub(me) : null);
+
+    // ---- ผู้ใช้ทั่วไปสมัครเป็นผู้ขาย ----
+    if (r === "seller" && id === "apply" && m === "POST") {
+      if (!me) return E("กรุณาเข้าสู่ระบบ", 401);
+      if (me.role !== "buyer") return E("บัญชีนี้สมัครเป็นผู้ขายไม่ได้", 403);
+      if (me.application && me.application.status === "pending") return E("คำขอของคุณกำลังรอการอนุมัติ");
+      const shopName = String(b.shopName || "").trim(), phone = String(b.phone || "").trim();
+      if (!shopName) return E("กรุณากรอกชื่อร้าน");
+      if (!phone) return E("กรุณากรอกเบอร์โทร");
+      me.application = { status: "pending", shopName: shopName.slice(0, 60), about: String(b.about || "").slice(0, 500), phone: phone.slice(0, 30), at: new Date().toISOString() };
+      return R(pub(me));
+    }
+
+    // ---- แอดมิน ----
+    if (r === "admin") {
+      if (!me || me.role !== "admin") return E("เฉพาะแอดมินเท่านั้น", 403);
+      if (id === "overview" && m === "GET") return R({
+        stats: { users: db.users.filter((u) => u.role !== "admin").length, sellers: db.users.filter((u) => u.role === "seller").length,
+          products: db.products.length, orders: db.orders.length, revenue: db.orders.reduce((t, o) => t + o.total, 0) },
+        applications: db.users.filter((u) => u.application && u.application.status === "pending").map(pub),
+        users: db.users.map(pub), products: db.products, orders: db.orders.slice().reverse() });
+      if (id === "applications" && m === "POST") {
+        const u = db.users.find((u) => u.id === s[2]);
+        if (!u || !u.application || u.application.status !== "pending") return E("ไม่พบคำขอที่รออนุมัติ", 404);
+        if (s[3] === "approve") { u.role = "seller"; u.shopName = u.application.shopName; u.application = null; }
+        else if (s[3] === "reject") u.application = { ...u.application, status: "rejected" };
+        else return E("ไม่พบ API", 404);
+        return R(pub(u));
+      }
+    }
+
+    // ---- สินค้า ----
+    if (r === "products") {
+      if (!id && m === "GET") {
+        const l = db.products.filter((p) =>
+          (p.name + p.description + p.sellerName).toLowerCase().includes((q.q || "").toLowerCase()) &&
+          (!q.category || p.category === q.category) && (!q.min || p.price >= +q.min) && (!q.max || p.price <= +q.max) &&
+          (q.mine !== "1" || (me && p.sellerId === me.id))).reverse();
+        if (q.sort === "price_asc") l.sort((a, c) => a.price - c.price);
+        if (q.sort === "price_desc") l.sort((a, c) => c.price - a.price);
+        return R(l);
+      }
+      if (!id && m === "POST") {
+        if (!me) return E("กรุณาเข้าสู่ระบบ", 401);
+        if (me.role !== "seller") return E("ต้องสมัครเป็นผู้ขายและได้รับอนุมัติก่อนจึงจะลงขายสินค้าได้", 403);
+        const e = pv(b); if (e) return E(e);
+        const p = { id: x.rand(), sellerId: me.id, sellerName: me.shopName || me.name, ...pc(b) };
+        db.products.push(p); return R(p, 201);
+      }
+      const i = db.products.findIndex((p) => p.id === id);
+      if (i < 0) return E("ไม่พบสินค้า", 404);
+      const p = db.products[i];
+      if (m === "GET") return R(p);
+      const owner = me && p.sellerId === me.id;
+      if (m === "PUT") {
+        if (!owner) return E("แก้ไขได้เฉพาะสินค้าของร้านตัวเอง", 403);
+        const e = pv(b); if (e) return E(e); db.products[i] = { ...p, ...pc(b) }; return R(db.products[i]);
+      }
+      if (m === "DELETE") {
+        if (!owner && !(me && me.role === "admin")) return E("ลบได้เฉพาะสินค้าของร้านตัวเอง (หรือแอดมิน)", 403);
+        db.products.splice(i, 1); return R({ ok: true });
+      }
+    }
+
+    // ---- คำสั่งซื้อ ----
+    if (r === "orders") {
+      if (!me) return E("กรุณาเข้าสู่ระบบ", 401);
+      if (m === "GET") {
+        const l = db.orders.slice().reverse();
+        if (q.as === "all") return me.role === "admin" ? R(l) : E("เฉพาะแอดมินเท่านั้น", 403);
+        if (q.as === "seller") {
+          if (me.role !== "seller") return E("เฉพาะผู้ขายเท่านั้น", 403);
+          return R(l.map((o) => {
+            const it = o.items.filter((i) => i.sellerId === me.id);
+            return it.length ? { ...o, items: it, total: it.reduce((t, i) => t + i.price * i.qty, 0) } : null;
+          }).filter(Boolean));
+        }
+        return R(l.filter((o) => o.buyerId === me.id)); // ประวัติที่ตัวเองซื้อ
+      }
+      if (m === "POST") {
+        if (me.role === "admin") return E("บัญชีแอดมินสั่งซื้อไม่ได้", 403);
+        const c = b.customer || {};
+        if (!c.name || !c.phone || !c.address || !(b.items || []).length) return E("กรุณากรอกชื่อ เบอร์โทร ที่อยู่ และเลือกสินค้าอย่างน้อย 1 ชิ้น");
+        const lines = [];
+        for (const it of b.items) {
+          const p = db.products.find((p) => p.id === it.id), n = +it.qty;
+          if (!p || !(n > 0) || p.stock < n) return E(`สินค้า "${p ? p.name : ""}" มีไม่พอ`);
+          if (p.sellerId === me.id) return E("ซื้อสินค้าของร้านตัวเองไม่ได้");
+          lines.push({ productId: p.id, name: p.name, price: p.price, qty: n, sellerId: p.sellerId, sellerName: p.sellerName });
+        }
+        lines.forEach((l) => (db.products.find((p) => p.id === l.productId).stock -= l.qty));
+        const o = { id: x.rand(), buyerId: me.id, buyerName: me.name, customer: { name: c.name, phone: c.phone, address: c.address },
+          items: lines, total: lines.reduce((t, l) => t + l.price * l.qty, 0), createdAt: new Date().toISOString() };
+        db.orders.push(o); return R(o, 201);
+      }
+    }
+    return E("ไม่พบ API", 404);
+  }
+
+  const api = { CATS, seed, handle };
+  g.ShopCore = api;
+  if (typeof module !== "undefined") module.exports = api;
+})(typeof window !== "undefined" ? window : globalThis);
+
+
+/* =====================================================================
+   ส่วนเชื่อมต่อ Google Sheet  (ด้านบนคือระบบหลักชุดเดียวกับตัวเว็บ ห้ามแก้)
+   ===================================================================== */
+
+// true = สร้างบัญชี/สินค้าตัวอย่างให้ครั้งแรก (admin@demo.com รหัส 1234) ไว้ทดสอบ
+// ก่อนใช้งานจริง: ตั้งเป็น false แล้วลบแถวตัวอย่างในชีต หรือสร้างชีตใหม่
+const SEED_DEMO = true;
+// ใช้เมื่อ SEED_DEMO = false : บัญชีแอดมินคนแรก (เปลี่ยนรหัสผ่านก่อนใช้งานจริง)
+const ADMIN = { name: "ผู้ดูแลระบบ", email: "admin@example.com", password: "เปลี่ยนรหัสนี้" };
+
+const SCHEMA = {
+  Users: ["id", "name", "email", "role", "shopName", "application", "salt", "hash", "createdAt"],
+  Products: ["id", "sellerId", "sellerName", "name", "price", "category", "description", "stock", "image"],
+  Orders: ["id", "createdAt", "buyerId", "buyerName", "customerName", "customerPhone", "customerAddress", "total", "items"],
+  Sessions: ["token", "userId"],
+};
+const NUM = { price: 1, stock: 1, total: 1 };
+
+function sheetFor(name) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    const cols = SCHEMA[name];
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat("@"); // เก็บเป็นข้อความ กันเลข 0 นำหน้าหาย และกันสูตรแทรก
+  }
+  return sh;
+}
+function setup() { Object.keys(SCHEMA).forEach(sheetFor); } // กด Run ครั้งแรกเพื่อสร้างแท็บ + ขออนุญาต
+
+function readTable(name) {
+  const sh = sheetFor(name), cols = SCHEMA[name], last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, cols.length).getValues().filter((r) => r[0] !== "")
+    .map((r) => { const o = {}; cols.forEach((c, i) => (o[c] = NUM[c] ? Number(r[i]) : r[i])); return o; });
+}
+function loadDB() {
+  const sessions = {};
+  readTable("Sessions").forEach((s) => (sessions[s.token] = s.userId));
+  return {
+    users: readTable("Users").map((u) => ({ ...u, application: u.application ? JSON.parse(u.application) : undefined })),
+    products: readTable("Products"),
+    orders: readTable("Orders").map((o) => ({ id: o.id, createdAt: o.createdAt, buyerId: o.buyerId, buyerName: o.buyerName,
+      customer: { name: o.customerName, phone: o.customerPhone, address: o.customerAddress }, items: JSON.parse(o.items || "[]"), total: o.total })),
+    sessions,
+  };
+}
+function toRows(name, db) {
+  if (name === "Users") return db.users.map((u) => [u.id, u.name, u.email, u.role, u.shopName || "", u.application ? JSON.stringify(u.application) : "", u.salt, u.hash, u.createdAt || ""]);
+  if (name === "Products") return db.products.map((p) => SCHEMA.Products.map((c) => (p[c] === undefined || p[c] === null ? "" : p[c])));
+  if (name === "Orders") return db.orders.map((o) => [o.id, o.createdAt, o.buyerId, o.buyerName, o.customer.name, o.customer.phone, o.customer.address, o.total, JSON.stringify(o.items)]);
+  return Object.keys(db.sessions).map((t) => [t, db.sessions[t]]);
+}
+function writeTable(name, rows) {
+  const sh = sheetFor(name), n = SCHEMA[name].length, last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, n).clearContent();
+  if (!rows.length) return;
+  if (sh.getMaxRows() < rows.length + 1) sh.insertRowsAfter(sh.getMaxRows(), rows.length + 1 - sh.getMaxRows());
+  sh.getRange(2, 1, rows.length, n).setNumberFormat("@").setValues(rows);
+}
+const sha = (s) => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map((b) => ("0" + (b & 255).toString(16)).slice(-2)).join("");
+const out = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+
+function doGet() { return ContentService.createTextOutput("เนื้อมือ API พร้อมใช้งาน"); }
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const req = JSON.parse(e.postData.contents);
+    const db = loadDB(), before = {};
+    Object.keys(SCHEMA).forEach((n) => (before[n] = JSON.stringify(toRows(n, db))));
+    const x = { db, rand: () => Utilities.getUuid(), hash: sha };
+    if (!db.users.length) {
+      if (SEED_DEMO) ShopCore.seed(x);
+      else { const salt = x.rand(); db.users.push({ id: x.rand(), name: ADMIN.name, email: ADMIN.email.toLowerCase(), role: "admin", salt, hash: x.hash(ADMIN.password + salt), createdAt: new Date().toISOString() }); }
+    }
+    const r = ShopCore.handle(x, String(req.method || "GET"), String(req.path || ""), req.query || {}, req.body || {}, String(req.token || ""));
+    const keys = Object.keys(db.sessions);
+    if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete db.sessions[k]);
+    Object.keys(SCHEMA).forEach((n) => { const rows = toRows(n, db); if (JSON.stringify(rows) !== before[n]) writeTable(n, rows); });
+    return out(r);
+  } catch (err) {
+    return out({ status: 500, data: { error: "ระบบหลังบ้านผิดพลาด: " + err.message } });
+  } finally { lock.releaseLock(); }
+}

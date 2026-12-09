@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>เนื้อมือ | ตลาดของแฮนด์เมด</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600&family=Noto+Serif+Thai:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-area="user">
+  <div class="dev"><b>โหมดทดสอบ</b> เข้าสู่ระบบด่วน (รหัสผ่าน 1234):
+    <button onclick="quick('buyer@demo.com')">ผู้ใช้ทั่วไป</button>
+    <button onclick="quick('pending@demo.com')">ผู้สมัครรออนุมัติ</button>
+    <button onclick="quick('seller@demo.com')">ผู้ขาย</button>
+    <button onclick="quick('admin@demo.com')">แอดมิน</button>
+    <button onclick="logout()">ออกจากระบบ</button><span id="devExtra"></span></div>
+  <header class="top"><div class="lg"><a class="brand" href="#" onclick="go('shop');return false">เนื้อมือ</a> <span id="area" class="area">ส่วนผู้ใช้</span></div><nav id="nav"></nav></header>
+  <section id="shopView">
+    <div class="hero">
+      <h1>ของทำมือ<br>จากมือคนทำโดยตรง</h1>
+      <p>เลือกซื้องานฝีมือจากผู้ขายตัวจริง หรือเปิดร้านของคุณเองแล้วลงขายได้ทันที</p>
+      <button class="ghost" onclick="sellCta()">อยากขายของ? สมัครเป็นผู้ขาย</button>
+    </div>
+    <div class="wrap">
+      <div class="filters">
+        <input id="q" type="search" placeholder="ค้นหาสินค้าหรือชื่อร้าน" aria-label="ค้นหา">
+        <select id="category" aria-label="หมวดหมู่"></select>
+        <input id="min" type="number" min="0" placeholder="ราคาต่ำสุด" aria-label="ราคาต่ำสุด">
+        <input id="max" type="number" min="0" placeholder="ราคาสูงสุด" aria-label="ราคาสูงสุด">
+        <select id="sort" aria-label="เรียงลำดับ"><option value="">ล่าสุด</option><option value="price_asc">ราคาต่ำไปสูง</option><option value="price_desc">ราคาสูงไปต่ำ</option></select>
+      </div>
+      <p id="info" class="muted"></p>
+      <div id="grid" class="grid"></div>
+    </div>
+  </section>
+  <main id="page" class="wrap" hidden></main>
+  <dialog id="dlg"><div id="dlgBody"></div></dialog>
+  <div id="toast" role="status"></div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
